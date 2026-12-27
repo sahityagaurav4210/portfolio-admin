@@ -1,5 +1,4 @@
 import {
-  Autocomplete,
   Box,
   Button,
   CircularProgress,
@@ -11,7 +10,7 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import FormTermsAndCondition from "../components/FormTermsAndCondition";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -22,9 +21,10 @@ import { AppStrings } from "../i18n";
 import { LoginController } from "../controllers/login.controller";
 import { ApiStatus } from "../api";
 import { BtnClick } from "../interfaces";
-import { Headset, LockOpen, LockReset, Phone, Replay, Security, Verified, Visibility } from "@mui/icons-material";
-import CaptchaValidated from "../components/CaptchaValidated";
-import { COUNTRIES_DATA, ICountryOption } from "../data/countries.data";
+import { LockOpen, LockReset, Phone, Verified, Visibility } from "@mui/icons-material";
+import useCaptcha from "../hooks/useCaptcha";
+import CaptchaSection from "../components/CaptchaSection";
+import CountryPhoneAutocomplete from "../components/CountryPhoneAutocomplete";
 
 function Login(): ReactNode {
   const theme = useTheme();
@@ -34,135 +34,30 @@ function Login(): ReactNode {
     password: "",
     captcha: "",
   });
-
-  // Detect country from phone if dial code is matched
-  const detectedCountry = useMemo(() => {
-    if (!loginFrmData?.phone) return null;
-    const trimmed = loginFrmData.phone.trim();
-    return COUNTRIES_DATA.find((c) => trimmed.startsWith(c.dialCode)) || null;
-  }, [loginFrmData?.phone]);
   const [frmLoading, setFrmLoading] = useState<boolean>(false);
-  const [isCaptchaAudioLoading, setIsCaptchaAudioLoading] = useState<boolean>(false);
-  const [isCaptchaValidated, setIsCaptchaValidated] = useState<boolean>(false);
-  const [isCaptchaValidating, setIsCaptchaValidating] = useState<boolean>(false);
-  const [isCaptchaLoading, setIsCaptchaLoading] = useState<boolean>(false);
-  const [captchaId, setCaptchaId] = useState<number>(0);
-  const [captchaBlobUri, setCaptchaBlobUri] = useState<string>("");
   const [inputType, setInputType] = useState<string>("password");
   const navigate = useNavigate();
   const loginStatus = Boolean(localStorage.getItem("login_status"));
 
-  async function loadCaptcha() {
-    const controller = new LoginController();
-    const response = await controller.makeGetCaptchaReq("captcha");
-
-    if (response.status !== ApiStatus.SUCCESS) {
-      toast.error(response.message, getGlobalToastConfig());
-      setIsCaptchaLoading(false);
-      return;
-    }
-
-    setCaptchaId(response.data.captchaId);
-  }
-
-  async function loadCaptchaImage() {
-    const controller = new LoginController();
-    const response = await controller.makeGetCaptchaImgReq(captchaId);
-
-    if (!(response instanceof Blob)) {
-      toast.error(response.message, getGlobalToastConfig());
-      setIsCaptchaLoading(false);
-      return;
-    }
-
-    setCaptchaBlobUri(URL.createObjectURL(response));
-    setIsCaptchaLoading(false);
-  }
+  const {
+    captchaId,
+    captchaBlobUri,
+    captchaInput,
+    setCaptchaInput,
+    isCaptchaLoading,
+    isCaptchaAudioLoading,
+    isCaptchaValidating,
+    isCaptchaValidated,
+    handleRefCaptcha,
+    handleCaptchaAudioBtn,
+    handleCaptchaValidateBtn,
+  } = useCaptcha({ autoLoad: !loginStatus });
 
   useEffect(() => {
     if (loginStatus) {
       navigate("/");
-      return;
     }
-
-    setIsCaptchaLoading(true);
-    loadCaptcha();
-  }, []);
-
-  useEffect(() => {
-    const captchaTimeout = Number(import.meta.env.VITE_CAPTCHA_TIMEOUT) || 1;
-    const timeout = captchaTimeout * 60 * 1000;
-
-    const intervalId = setInterval(() => {
-      loadCaptcha();
-    }, timeout);
-
-    return function () {
-      clearInterval(intervalId);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (captchaId) {
-      loadCaptchaImage();
-    }
-  }, [captchaId]);
-
-  async function handleRefCaptcha(event: React.MouseEvent<HTMLButtonElement, MouseEvent>): Promise<void> {
-    event.preventDefault();
-    setIsCaptchaLoading(true);
-
-    const controller = new LoginController();
-    const response = await controller.makeGetRefCaptchaReq("ref-captcha", captchaId);
-
-    if (response.status !== ApiStatus.SUCCESS) {
-      setIsCaptchaLoading(false);
-      toast.error(response.message, getGlobalToastConfig());
-      return;
-    }
-
-    await loadCaptchaImage();
-  }
-
-  async function handleCaptchaAudioBtn(): Promise<void> {
-    setIsCaptchaAudioLoading(true);
-
-    const controller = new LoginController();
-    const response = await controller.makeGetCaptchaAudioReq(captchaId);
-
-    if (!(response instanceof Blob)) {
-      setIsCaptchaAudioLoading(false);
-      toast.error(response.message, getGlobalToastConfig());
-      return;
-    }
-
-    const url = URL.createObjectURL(response);
-    const audio = new Audio(url);
-
-    await audio.play();
-    setIsCaptchaAudioLoading(false);
-  }
-
-  async function handleCaptchaValidateBtn(): Promise<void> {
-    if (!loginFrmData.captcha) {
-      toast("Please enter a valid captcha", getGlobalToastConfig());
-      return;
-    }
-
-    setIsCaptchaValidating(true);
-
-    const controller = new LoginController();
-    const response = await controller.makeGetCaptchaValidateReq(captchaId, loginFrmData.captcha);
-
-    if (response.status !== ApiStatus.SUCCESS) {
-      setIsCaptchaValidating(false);
-      toast.error(response.message, getGlobalToastConfig());
-      return;
-    }
-
-    setIsCaptchaValidated(true);
-    setIsCaptchaValidating(false);
-  }
+  }, [loginStatus, navigate]);
 
   async function handleLogin(event: React.MouseEvent<HTMLButtonElement, MouseEvent>): Promise<void> {
     event.preventDefault();
@@ -269,7 +164,6 @@ function Login(): ReactNode {
         sx={{
           width: { xs: "100%", md: "45%", lg: "38%", xl: "32%" },
           minWidth: { md: 360 },
-          // maxWidth: { md: 480 },
           flexShrink: 0,
           display: "flex",
           alignItems: { xs: "flex-start", md: "center" },
@@ -283,7 +177,6 @@ function Login(): ReactNode {
         }}
       >
         <Box sx={{ width: "100%" }}>
-
           {/* Mobile: circular logo avatar */}
           <Box sx={{ display: { xs: "flex", md: "none" }, justifyContent: "center", mb: 3 }}>
             <Box
@@ -314,155 +207,15 @@ function Login(): ReactNode {
           <Grid container spacing={2}>
             {/* Phone */}
             <Grid size={12}>
-              <Autocomplete<ICountryOption, false, false, true>
-                freeSolo
-                forcePopupIcon={true}
-                options={COUNTRIES_DATA}
-                getOptionLabel={(option) => {
-                  if (typeof option === "string") return option;
-                  return option.dialCode;
-                }}
-                filterOptions={(options, params) => {
-                  const input = params.inputValue.toLowerCase().trim();
-                  if (!input) return options;
-
-                  const matched = options.find((c) => input.startsWith(c.dialCode));
-                  if (matched && input.length > matched.dialCode.length) {
-                    return [];
-                  }
-
-                  return options.filter(
-                    (c) =>
-                      c.name.toLowerCase().includes(input) ||
-                      c.code.toLowerCase().includes(input) ||
-                      c.dialCode.includes(input),
-                  );
-                }}
-                value={null}
-                inputValue={loginFrmData?.phone || ""}
-                onInputChange={(_, newInputValue, reason) => {
-                  if (reason === "input" || reason === "clear") {
-                    setLoginFrmData((prev) => ({ ...prev, phone: newInputValue }));
-                  }
-                }}
-                onChange={(_, value) => {
-                  if (!value) {
-                    setLoginFrmData((prev) => ({ ...prev, phone: "" }));
-                    return;
-                  }
-                  if (typeof value === "string") {
-                    setLoginFrmData((prev) => ({ ...prev, phone: value }));
-                    return;
-                  }
-                  const currentPhone = loginFrmData?.phone || "";
-                  const matched = COUNTRIES_DATA.find((c) => currentPhone.trim().startsWith(c.dialCode));
-                  const nationalNumber = matched ? currentPhone.trim().slice(matched.dialCode.length) : "";
-                  setLoginFrmData((prev) => ({
-                    ...prev,
-                    phone: `${value.dialCode}${nationalNumber}`,
-                  }));
-                }}
-                renderOption={(props, option) => {
-                  const { key, ...otherProps } = props;
-                  return (
-                    <Box
-                      component="li"
-                      key={option.code}
-                      {...otherProps}
-                      sx={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 1.5,
-                        py: 1,
-                        px: 1.5,
-                        cursor: "pointer",
-                        "&:hover": { bgcolor: "#fff7ed" },
-                      }}
-                    >
-                      <Box
-                        component="img"
-                        loading="lazy"
-                        width={28}
-                        height={21}
-                        src={option.flag}
-                        alt={option.name}
-                        sx={{
-                          borderRadius: 0.5,
-                          objectFit: "cover",
-                          boxShadow: "0 1px 3px rgba(0,0,0,0.15)",
-                        }}
-                      />
-                      <Typography variant="body2" sx={{ fontWeight: 600, flex: 1, color: "#1e293b" }}>
-                        {option.name}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          color: "warning.dark",
-                          fontWeight: 700,
-                          fontFamily: "monospace",
-                          bgcolor: "#ffedd5",
-                          px: 1,
-                          py: 0.25,
-                          borderRadius: 1,
-                        }}
-                      >
-                        {option.dialCode}
-                      </Typography>
-                    </Box>
-                  );
-                }}
-                renderInput={(params) => (
-                  <TextField
-                    {...params}
-                    label="Phone Number"
-                    type="tel"
-                    placeholder="Ex: +919646560135"
-                    fullWidth
-                    autoFocus
-                    autoComplete="off"
-                    helperText="Include your country code or select country to enter dial code"
-                    id="phone"
-                    inputMode="tel"
-                    color="warning"
-                    slotProps={{
-                      input: {
-                        ...params.InputProps,
-                        startAdornment: (
-                          <>
-                            {detectedCountry ? (
-                              <Box
-                                component="img"
-                                src={detectedCountry.flag}
-                                alt={detectedCountry.name}
-                                title={`${detectedCountry.name} (${detectedCountry.dialCode})`}
-                                sx={{
-                                  width: 24,
-                                  height: 18,
-                                  borderRadius: 0.5,
-                                  mr: 1,
-                                  objectFit: "cover",
-                                  boxShadow: "0 1px 2px rgba(0,0,0,0.2)",
-                                }}
-                              />
-                            ) : (
-                              <Fab
-                                tabIndex={-1}
-                                color="warning"
-                                variant="extended"
-                                size="small"
-                                sx={{ mr: 1, minHeight: 32, height: 32, width: 32, p: 0 }}
-                              >
-                                <Phone fontSize="small" />
-                              </Fab>
-                            )}
-                            {params.InputProps.startAdornment}
-                          </>
-                        ),
-                      },
-                    }}
-                  />
-                )}
+              <CountryPhoneAutocomplete
+                value={loginFrmData?.phone || ""}
+                onChange={(val) => setLoginFrmData((prev) => ({ ...prev, phone: val }))}
+                label="Phone Number"
+                type="tel"
+                placeholder="Ex: +919646560135"
+                helperText="Include your country code or select country to enter dial code"
+                id="phone"
+                FallbackIcon={Phone}
               />
             </Grid>
 
@@ -492,65 +245,20 @@ function Login(): ReactNode {
             </Grid>
 
             {/* Captcha section */}
-            {isCaptchaValidated ? (
-              <Grid size={12}>
-                <CaptchaValidated />
-              </Grid>
-            ) : (
-              <>
-                {/* Captcha image + action buttons in one flex row */}
-                <Grid size={12}>
-                  <Box display="flex" alignItems="center" gap={1.5}>
-                    <Box flex={1} display="flex" alignItems="center">
-                      {isCaptchaLoading ? (
-                        <>
-                          <CircularProgress size={16} color="secondary" />
-                          <Typography variant="body2" ml={1}>Loading…</Typography>
-                        </>
-                      ) : (
-                        <img src={captchaBlobUri} width={180} height={56} alt="Captcha" style={{ display: "block" }} />
-                      )}
-                    </Box>
-
-                    <Fab color="info" size="small" onClick={handleRefCaptcha} disabled={isCaptchaLoading}>
-                      {isCaptchaLoading ? <CircularProgress size={16} color="secondary" /> : <Replay fontSize="small" />}
-                    </Fab>
-
-                    <Fab color="info" size="small" onClick={handleCaptchaAudioBtn} disabled={isCaptchaAudioLoading || isCaptchaLoading}>
-                      {isCaptchaAudioLoading ? (
-                        <CircularProgress size={16} color="secondary" />
-                      ) : (
-                        <Headset fontSize="small" />
-                      )}
-                    </Fab>
-                  </Box>
-                </Grid>
-
-                <Grid size={12}>
-                  <TextField
-                    label="Captcha"
-                    type="text"
-                    fullWidth
-                    color="warning"
-                    autoComplete="off"
-                    id="captcha"
-                    slotProps={{
-                      input: {
-                        startAdornment: (
-                          <Fab tabIndex={-1} color="warning" variant="extended" size="small" sx={{ mr: 1 }}>
-                            <Security fontSize="small" sx={{ color: "white" }} />
-                          </Fab>
-                        ),
-                      },
-                    }}
-                    value={loginFrmData?.captcha || ""}
-                    onChange={(e) => setLoginFrmData((prev) => ({ ...prev, captcha: e.target.value }))}
-                    helperText="Exactly 6 alphanumeric characters."
-                    sx={{ fontWeight: 700 }}
-                  />
-                </Grid>
-              </>
-            )}
+            <CaptchaSection
+              captchaBlobUri={captchaBlobUri}
+              captchaInput={captchaInput}
+              onCaptchaInputChange={setCaptchaInput}
+              isCaptchaLoading={isCaptchaLoading}
+              isCaptchaAudioLoading={isCaptchaAudioLoading}
+              isCaptchaValidating={isCaptchaValidating}
+              isCaptchaValidated={isCaptchaValidated}
+              onRefreshCaptcha={handleRefCaptcha}
+              onPlayCaptchaAudio={handleCaptchaAudioBtn}
+              onValidateCaptcha={handleCaptchaValidateBtn}
+              showVerifyButton={false}
+              helperText="Exactly 6 alphanumeric characters."
+            />
 
             {/* Forgot password */}
             <Grid size={12} display="flex" justifyContent="flex-end" alignItems="center" gap={0.5}>
