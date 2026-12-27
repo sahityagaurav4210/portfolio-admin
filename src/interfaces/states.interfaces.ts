@@ -24,6 +24,7 @@ export interface IAuthUserProfilePayload {
 
 export interface IHeroSectionPayload {
   displayName: string;
+  fullName?: string;
   about: string;
   activeGithubContributions: number;
   codingQuestionSolved: number;

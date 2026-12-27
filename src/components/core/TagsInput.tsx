@@ -20,7 +20,7 @@ function TagsInput({ tags = [], onAddTag, onRemoveTag, disabled = false, isRequi
 
   const handleAdd = () => {
     if (!input.trim()) return;
-    onAddTag(input.trim().toUpperCase());
+    onAddTag(input.trim());
     setInput("");
   };
 

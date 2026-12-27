@@ -1,4 +1,5 @@
 import {
+  Autocomplete,
   Box,
   Button,
   CircularProgress,
@@ -10,7 +11,7 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
 import FormTermsAndCondition from "../components/FormTermsAndCondition";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -23,6 +24,7 @@ import { ApiStatus } from "../api";
 import { BtnClick } from "../interfaces";
 import { Headset, LockOpen, LockReset, Phone, Replay, Security, Verified, Visibility } from "@mui/icons-material";
 import CaptchaValidated from "../components/CaptchaValidated";
+import { COUNTRIES_DATA, ICountryOption } from "../data/countries.data";
 
 function Login(): ReactNode {
   const theme = useTheme();
@@ -32,6 +34,13 @@ function Login(): ReactNode {
     password: "",
     captcha: "",
   });
+
+  // Detect country from phone if dial code is matched
+  const detectedCountry = useMemo(() => {
+    if (!loginFrmData?.phone) return null;
+    const trimmed = loginFrmData.phone.trim();
+    return COUNTRIES_DATA.find((c) => trimmed.startsWith(c.dialCode)) || null;
+  }, [loginFrmData?.phone]);
   const [frmLoading, setFrmLoading] = useState<boolean>(false);
   const [isCaptchaAudioLoading, setIsCaptchaAudioLoading] = useState<boolean>(false);
   const [isCaptchaValidated, setIsCaptchaValidated] = useState<boolean>(false);
@@ -157,14 +166,16 @@ function Login(): ReactNode {
 
   async function handleLogin(event: React.MouseEvent<HTMLButtonElement, MouseEvent>): Promise<void> {
     event.preventDefault();
-    const { phone, password } = loginFrmData || {};
+    const rawPhone = loginFrmData?.phone || "";
+    const cleanedPhone = rawPhone.replace(/\s+/g, "");
+    const { password } = loginFrmData || {};
 
-    if (!phone || !password) {
+    if (!cleanedPhone || !password) {
       toast.warning(AppStrings.LOGIN.ERR_MSGS.FIELD_REQ, getGlobalToastConfig());
       return;
     }
 
-    if (!AppPatterns.phone.test(phone)) {
+    if (!AppPatterns.phone.test(cleanedPhone)) {
       toast.warning(AppStrings.LOGIN.ERR_MSGS.INV_PHONE, getGlobalToastConfig());
       return;
     }
@@ -176,7 +187,7 @@ function Login(): ReactNode {
     setFrmLoading(true);
 
     const controller = new LoginController();
-    const payload = { phone: loginFrmData.phone, password: loginFrmData.password, captchaId };
+    const payload = { phone: cleanedPhone, password: loginFrmData.password, captchaId };
     const reply = await controller.makePostLoginReq("authentication/login", payload);
 
     setFrmLoading(false);
@@ -227,6 +238,23 @@ function Login(): ReactNode {
         }}
       >
         <Box sx={{ position: "relative", zIndex: 1, textAlign: "center", px: 3 }}>
+          <Box
+            component="img"
+            src="/logo.jpeg"
+            alt="Logo"
+            sx={{
+              width: 110,
+              height: 110,
+              borderRadius: "50%",
+              objectFit: "cover",
+              border: "3px solid",
+              borderColor: "warning.main",
+              boxShadow: "0 8px 32px rgba(0,0,0,0.3)",
+              mb: 2.5,
+              mx: "auto",
+              display: "block",
+            }}
+          />
           <Typography variant="h2" fontWeight={900} color="white" mb={1}>
             Portfolio Builder
           </Typography>
@@ -286,28 +314,155 @@ function Login(): ReactNode {
           <Grid container spacing={2}>
             {/* Phone */}
             <Grid size={12}>
-              <TextField
-                label="Phone Number"
-                type="tel"
-                placeholder="Ex: +919646560135"
-                fullWidth
-                autoFocus
-                autoComplete="off"
-                helperText="Include your country code"
-                id="email"
-                inputMode="tel"
-                value={loginFrmData?.phone}
-                onChange={(e) => setLoginFrmData((prev) => ({ ...prev, phone: e.target.value }))}
-                color="warning"
-                slotProps={{
-                  input: {
-                    startAdornment: (
-                      <Fab tabIndex={-1} color="warning" variant="extended" size="small" sx={{ mr: 1 }}>
-                        <Phone fontSize="small" />
-                      </Fab>
-                    ),
-                  },
+              <Autocomplete<ICountryOption, false, false, true>
+                freeSolo
+                forcePopupIcon={true}
+                options={COUNTRIES_DATA}
+                getOptionLabel={(option) => {
+                  if (typeof option === "string") return option;
+                  return option.dialCode;
                 }}
+                filterOptions={(options, params) => {
+                  const input = params.inputValue.toLowerCase().trim();
+                  if (!input) return options;
+
+                  const matched = options.find((c) => input.startsWith(c.dialCode));
+                  if (matched && input.length > matched.dialCode.length) {
+                    return [];
+                  }
+
+                  return options.filter(
+                    (c) =>
+                      c.name.toLowerCase().includes(input) ||
+                      c.code.toLowerCase().includes(input) ||
+                      c.dialCode.includes(input),
+                  );
+                }}
+                value={null}
+                inputValue={loginFrmData?.phone || ""}
+                onInputChange={(_, newInputValue, reason) => {
+                  if (reason === "input" || reason === "clear") {
+                    setLoginFrmData((prev) => ({ ...prev, phone: newInputValue }));
+                  }
+                }}
+                onChange={(_, value) => {
+                  if (!value) {
+                    setLoginFrmData((prev) => ({ ...prev, phone: "" }));
+                    return;
+                  }
+                  if (typeof value === "string") {
+                    setLoginFrmData((prev) => ({ ...prev, phone: value }));
+                    return;
+                  }
+                  const currentPhone = loginFrmData?.phone || "";
+                  const matched = COUNTRIES_DATA.find((c) => currentPhone.trim().startsWith(c.dialCode));
+                  const nationalNumber = matched ? currentPhone.trim().slice(matched.dialCode.length) : "";
+                  setLoginFrmData((prev) => ({
+                    ...prev,
+                    phone: `${value.dialCode}${nationalNumber}`,
+                  }));
+                }}
+                renderOption={(props, option) => {
+                  const { key, ...otherProps } = props;
+                  return (
+                    <Box
+                      component="li"
+                      key={option.code}
+                      {...otherProps}
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 1.5,
+                        py: 1,
+                        px: 1.5,
+                        cursor: "pointer",
+                        "&:hover": { bgcolor: "#fff7ed" },
+                      }}
+                    >
+                      <Box
+                        component="img"
+                        loading="lazy"
+                        width={28}
+                        height={21}
+                        src={option.flag}
+                        alt={option.name}
+                        sx={{
+                          borderRadius: 0.5,
+                          objectFit: "cover",
+                          boxShadow: "0 1px 3px rgba(0,0,0,0.15)",
+                        }}
+                      />
+                      <Typography variant="body2" sx={{ fontWeight: 600, flex: 1, color: "#1e293b" }}>
+                        {option.name}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: "warning.dark",
+                          fontWeight: 700,
+                          fontFamily: "monospace",
+                          bgcolor: "#ffedd5",
+                          px: 1,
+                          py: 0.25,
+                          borderRadius: 1,
+                        }}
+                      >
+                        {option.dialCode}
+                      </Typography>
+                    </Box>
+                  );
+                }}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label="Phone Number"
+                    type="tel"
+                    placeholder="Ex: +919646560135"
+                    fullWidth
+                    autoFocus
+                    autoComplete="off"
+                    helperText="Include your country code or select country to enter dial code"
+                    id="phone"
+                    inputMode="tel"
+                    color="warning"
+                    slotProps={{
+                      input: {
+                        ...params.InputProps,
+                        startAdornment: (
+                          <>
+                            {detectedCountry ? (
+                              <Box
+                                component="img"
+                                src={detectedCountry.flag}
+                                alt={detectedCountry.name}
+                                title={`${detectedCountry.name} (${detectedCountry.dialCode})`}
+                                sx={{
+                                  width: 24,
+                                  height: 18,
+                                  borderRadius: 0.5,
+                                  mr: 1,
+                                  objectFit: "cover",
+                                  boxShadow: "0 1px 2px rgba(0,0,0,0.2)",
+                                }}
+                              />
+                            ) : (
+                              <Fab
+                                tabIndex={-1}
+                                color="warning"
+                                variant="extended"
+                                size="small"
+                                sx={{ mr: 1, minHeight: 32, height: 32, width: 32, p: 0 }}
+                              >
+                                <Phone fontSize="small" />
+                              </Fab>
+                            )}
+                            {params.InputProps.startAdornment}
+                          </>
+                        ),
+                      },
+                    }}
+                  />
+                )}
               />
             </Grid>
 

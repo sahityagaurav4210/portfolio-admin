@@ -186,6 +186,7 @@ function EditHeroSectionModal({
       try {
         const payload: IHeroSectionPayload = {
           displayName: formData!.displayName.trim(),
+          fullName: formData!.fullName?.trim() || undefined,
           designation: formData!.designation.trim(),
           about: formData!.about.trim(),
           activeGithubContributions: Number(formData!.activeGithubContributions),
