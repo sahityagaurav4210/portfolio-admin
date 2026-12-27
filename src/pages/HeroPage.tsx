@@ -64,6 +64,22 @@ function HeroPage(): ReactNode {
         <Grid size={{ xs: 12, md: 4 }}>
           <Card className="border border-slate-400">
             <CardHeader
+              title="Full Name"
+              subheader="Name to be displayed on the hero section of the main web portal."
+              avatar={<Person fontSize="small" />}
+            />
+
+            <CardContent>
+              <Typography variant="h3" sx={{ fontWeight: 700 }}>
+                {heroSection?.fullName || "—"}
+              </Typography>
+            </CardContent>
+          </Card>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 4 }}>
+          <Card className="border border-slate-400">
+            <CardHeader
               title="Designation"
               subheader="The current designation being hold by the user."
               avatar={<MilitaryTech fontSize="small" />}

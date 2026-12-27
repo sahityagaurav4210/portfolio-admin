@@ -1,6 +1,7 @@
 export const AppPatterns = Object.freeze({
   phone: /^[+\d]{10,15}$/,
   pwd: /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[a-zA-Z])(?=.*[\W_]).{8,32}$/,
+  email: /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/,
   skillName: /^[A-Za-z0-9+#.\s]*$/,
   skillUrl: /^(?:https?:\/\/[^\s$.?#].[^\s]*|)$/,
   skillExp: /^\d+$/,
@@ -30,4 +31,3 @@ export function getProjectPriorityLabel(value: number | undefined | null): strin
   const found = PROJECT_PRIORITY_OPTIONS.find((opt) => opt.value === Number(value));
   return found ? found.label : String(value);
 }
-

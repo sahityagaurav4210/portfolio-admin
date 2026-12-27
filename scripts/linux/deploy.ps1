@@ -1,84 +1,37 @@
-Import-Module "$PSScriptRoot\..\helper.psm1"
+Import-Module "$PSScriptRoot/../helper.psm1" -Force
 
-$credentialPath = "$PSScriptRoot\..\..\credentials.json"
-$dockerUsername = ""
-$branch = ""
+Write-ClackIntro -Title "CODING WORKS DEPLOYMENT SCRIPT"
 
-$loginStatus = docker login | grep "Login Succeeded"
-
-if ($loginStatus -ne "Login Succeeded") {
-  $branch = Read-Host "Enter the branch name"
+$confirmDeploy = Read-ClackSelect -Prompt "Do you really want to deploy the application?" -Options @("Yes", "No") -DefaultIndex 0
+if ($confirmDeploy -ne "Yes") {
+    Write-ClackOutro -Message "Deployment cancelled." -IsError
+    exit 0
 }
 
-if (Test-Path -Path $credentialPath) {
-  $credentials = Get-Content -Path $credentialPath -Raw | ConvertFrom-Json
-  
-  if ($credentials.Branch) {
-    Write-Output "Deploying the app, please wait..."
+$secretsPath = "$PSScriptRoot/../secrets.json"
+Invoke-TwoFactorAuth -SecretsPath $secretsPath
 
-    caprover deploy -h "$($credentials.Host)" -p "$($credentials.Password)" --appName "$($credentials.AppName)" --branch "$($credentials.Branch)"
-    
-    return;
-  }
-  
-  Write-Output "Preparing the image..."
-  docker build -t $($credentials.ImgName) .
-  docker push $($credentials.ImgName)
+Write-ClackStep -Message "Enter your CapRover credentials"
+$uri = Read-ClackText -Prompt "Enter your CapRover host"
+$appName = Read-ClackText -Prompt "Enter your app name"
+$plainPwd = Read-ClackText -Prompt "Enter your CapRover password" -Secret
 
-  Write-Output "Deploying the app, please wait..."
-
-  caprover deploy -h "$($credentials.Host)" -p "$($credentials.Password)" -i "$($credentials.ImgName)" --appName "$($credentials.AppName)"
+$baseImgInput = Read-ClackText -Prompt "Enter your Docker base image (e.g. username/image-name)"
+$rawBaseImg = "$baseImgInput".Trim()
+if ([string]::IsNullOrWhiteSpace($rawBaseImg)) {
+    Write-ClackError -Message "Docker base image cannot be empty."
+    Write-ClackOutro -Message "Deployment aborted." -IsError
+    exit 1
 }
-else {
-  Write-Output "Preparing the image..."
 
-  if ($branch -ne "") {
-    $uri = Read-Host "Enter your caprover host"
-    $hashedPwd = Read-Host "Enter your caprover password" -AsSecureString
-    $appName = Read-Host "Enter your app name" 
-    $plainPwd = Convert-SecureStringToPlainText -SecureString $hashedPwd
+$commitHash = (git rev-parse --short HEAD).Trim()
+CheckCmdStatus -Msg "Failed to get latest git commit hash, exiting..."
 
-    caprover deploy -h "$uri" -p "$plainPwd" --appName "$appName" --branch "$branch" 
+$baseImgName = if ($rawBaseImg -match "^(.*):[^/]+$") { $Matches[1] } else { $rawBaseImg }
+$taggedImgName = "${baseImgName}:${commitHash}"
 
-    $fileContents = @{
-      Host     = $uri
-      Password = $plainPwd
-      AppName  = $appName
-      Branch   = $branch
-    }
-    $data = $fileContents | ConvertTo-Json -Depth 10
-  
-    Set-Content -Path $credentialPath -Value $data -Encoding UTF8
-    return;
-  }
-  
-  $dockerUsername = Read-Host "Enter your docker username"
-  $uri = Read-Host "Enter your caprover host"
-  $hashedPwd = Read-Host "Enter your caprover password" -AsSecureString
-  $appName = Read-Host "Enter your app name" 
-  $imgName = Read-Host "Enter your docker image name (without docker username)"
+Write-ClackStep -Message "Deploying image ($taggedImgName) to CapRover, please wait..."
+caprover deploy -h "$uri" -p "$plainPwd" -i "$taggedImgName" --appName "$appName"
+CheckCmdStatus -Msg "Deploy failed, exiting..."
 
-  docker build -t "$dockerUsername/$imgName" .
-
-  if ($LASTEXITCODE -ne 0) {
-    Write-Output "Build failed, exiting....."
-    exit 0;
-  }
-
-  docker push "$dockerUsername/$imgName"
-  
-  Write-Output "Deploying the app, please wait..."
-  $plainPwd = $plainPwd = Convert-SecureStringToPlainText -SecureString $hashedPwd
-  
-  caprover deploy -h "$uri" -p "$plainPwd" -i "$dockerUsername/$imgName" --appName "$appName"
-
-  $fileContents = @{
-    Host     = $uri
-    Password = $plainPwd
-    AppName  = $appName
-    ImgName  = "$dockerUsername/$imgName"
-  }
-  $data = $fileContents | ConvertTo-Json -Depth 10
-
-  Set-Content -Path $credentialPath -Value $data -Encoding UTF8
-}
+Write-ClackOutro -Message "App deployed successfully 🚀🚀🚀🚀"

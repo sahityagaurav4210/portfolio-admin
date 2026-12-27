@@ -21,8 +21,10 @@ import { AppStrings } from "../i18n";
 import { LoginController } from "../controllers/login.controller";
 import { ApiStatus } from "../api";
 import { BtnClick } from "../interfaces";
-import { Headset, LockOpen, LockReset, Phone, Replay, Security, Verified, Visibility } from "@mui/icons-material";
-import CaptchaValidated from "../components/CaptchaValidated";
+import { LockOpen, LockReset, Phone, Verified, Visibility } from "@mui/icons-material";
+import useCaptcha from "../hooks/useCaptcha";
+import CaptchaSection from "../components/CaptchaSection";
+import CountryPhoneAutocomplete from "../components/CountryPhoneAutocomplete";
 
 function Login(): ReactNode {
   const theme = useTheme();
@@ -33,138 +35,42 @@ function Login(): ReactNode {
     captcha: "",
   });
   const [frmLoading, setFrmLoading] = useState<boolean>(false);
-  const [isCaptchaAudioLoading, setIsCaptchaAudioLoading] = useState<boolean>(false);
-  const [isCaptchaValidated, setIsCaptchaValidated] = useState<boolean>(false);
-  const [isCaptchaValidating, setIsCaptchaValidating] = useState<boolean>(false);
-  const [isCaptchaLoading, setIsCaptchaLoading] = useState<boolean>(false);
-  const [captchaId, setCaptchaId] = useState<number>(0);
-  const [captchaBlobUri, setCaptchaBlobUri] = useState<string>("");
   const [inputType, setInputType] = useState<string>("password");
   const navigate = useNavigate();
   const loginStatus = Boolean(localStorage.getItem("login_status"));
 
-  async function loadCaptcha() {
-    const controller = new LoginController();
-    const response = await controller.makeGetCaptchaReq("captcha");
-
-    if (response.status !== ApiStatus.SUCCESS) {
-      toast.error(response.message, getGlobalToastConfig());
-      setIsCaptchaLoading(false);
-      return;
-    }
-
-    setCaptchaId(response.data.captchaId);
-  }
-
-  async function loadCaptchaImage() {
-    const controller = new LoginController();
-    const response = await controller.makeGetCaptchaImgReq(captchaId);
-
-    if (!(response instanceof Blob)) {
-      toast.error(response.message, getGlobalToastConfig());
-      setIsCaptchaLoading(false);
-      return;
-    }
-
-    setCaptchaBlobUri(URL.createObjectURL(response));
-    setIsCaptchaLoading(false);
-  }
+  const {
+    captchaId,
+    captchaBlobUri,
+    captchaInput,
+    setCaptchaInput,
+    isCaptchaLoading,
+    isCaptchaAudioLoading,
+    isCaptchaValidating,
+    isCaptchaValidated,
+    handleRefCaptcha,
+    handleCaptchaAudioBtn,
+    handleCaptchaValidateBtn,
+  } = useCaptcha({ autoLoad: !loginStatus });
 
   useEffect(() => {
     if (loginStatus) {
       navigate("/");
-      return;
     }
-
-    setIsCaptchaLoading(true);
-    loadCaptcha();
-  }, []);
-
-  useEffect(() => {
-    const captchaTimeout = Number(import.meta.env.VITE_CAPTCHA_TIMEOUT) || 1;
-    const timeout = captchaTimeout * 60 * 1000;
-
-    const intervalId = setInterval(() => {
-      loadCaptcha();
-    }, timeout);
-
-    return function () {
-      clearInterval(intervalId);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (captchaId) {
-      loadCaptchaImage();
-    }
-  }, [captchaId]);
-
-  async function handleRefCaptcha(event: React.MouseEvent<HTMLButtonElement, MouseEvent>): Promise<void> {
-    event.preventDefault();
-    setIsCaptchaLoading(true);
-
-    const controller = new LoginController();
-    const response = await controller.makeGetRefCaptchaReq("ref-captcha", captchaId);
-
-    if (response.status !== ApiStatus.SUCCESS) {
-      setIsCaptchaLoading(false);
-      toast.error(response.message, getGlobalToastConfig());
-      return;
-    }
-
-    await loadCaptchaImage();
-  }
-
-  async function handleCaptchaAudioBtn(): Promise<void> {
-    setIsCaptchaAudioLoading(true);
-
-    const controller = new LoginController();
-    const response = await controller.makeGetCaptchaAudioReq(captchaId);
-
-    if (!(response instanceof Blob)) {
-      setIsCaptchaAudioLoading(false);
-      toast.error(response.message, getGlobalToastConfig());
-      return;
-    }
-
-    const url = URL.createObjectURL(response);
-    const audio = new Audio(url);
-
-    await audio.play();
-    setIsCaptchaAudioLoading(false);
-  }
-
-  async function handleCaptchaValidateBtn(): Promise<void> {
-    if (!loginFrmData.captcha) {
-      toast("Please enter a valid captcha", getGlobalToastConfig());
-      return;
-    }
-
-    setIsCaptchaValidating(true);
-
-    const controller = new LoginController();
-    const response = await controller.makeGetCaptchaValidateReq(captchaId, loginFrmData.captcha);
-
-    if (response.status !== ApiStatus.SUCCESS) {
-      setIsCaptchaValidating(false);
-      toast.error(response.message, getGlobalToastConfig());
-      return;
-    }
-
-    setIsCaptchaValidated(true);
-    setIsCaptchaValidating(false);
-  }
+  }, [loginStatus, navigate]);
 
   async function handleLogin(event: React.MouseEvent<HTMLButtonElement, MouseEvent>): Promise<void> {
     event.preventDefault();
-    const { phone, password } = loginFrmData || {};
+    const rawPhone = loginFrmData?.phone || "";
+    const cleanedPhone = rawPhone.replace(/\s+/g, "");
+    const { password } = loginFrmData || {};
 
-    if (!phone || !password) {
+    if (!cleanedPhone || !password) {
       toast.warning(AppStrings.LOGIN.ERR_MSGS.FIELD_REQ, getGlobalToastConfig());
       return;
     }
 
-    if (!AppPatterns.phone.test(phone)) {
+    if (!AppPatterns.phone.test(cleanedPhone)) {
       toast.warning(AppStrings.LOGIN.ERR_MSGS.INV_PHONE, getGlobalToastConfig());
       return;
     }
@@ -176,7 +82,7 @@ function Login(): ReactNode {
     setFrmLoading(true);
 
     const controller = new LoginController();
-    const payload = { phone: loginFrmData.phone, password: loginFrmData.password, captchaId };
+    const payload = { phone: cleanedPhone, password: loginFrmData.password, captchaId };
     const reply = await controller.makePostLoginReq("authentication/login", payload);
 
     setFrmLoading(false);
@@ -227,6 +133,23 @@ function Login(): ReactNode {
         }}
       >
         <Box sx={{ position: "relative", zIndex: 1, textAlign: "center", px: 3 }}>
+          <Box
+            component="img"
+            src="/logo.jpeg"
+            alt="Logo"
+            sx={{
+              width: 110,
+              height: 110,
+              borderRadius: "50%",
+              objectFit: "cover",
+              border: "3px solid",
+              borderColor: "warning.main",
+              boxShadow: "0 8px 32px rgba(0,0,0,0.3)",
+              mb: 2.5,
+              mx: "auto",
+              display: "block",
+            }}
+          />
           <Typography variant="h2" fontWeight={900} color="white" mb={1}>
             Portfolio Builder
           </Typography>
@@ -241,7 +164,6 @@ function Login(): ReactNode {
         sx={{
           width: { xs: "100%", md: "45%", lg: "38%", xl: "32%" },
           minWidth: { md: 360 },
-          // maxWidth: { md: 480 },
           flexShrink: 0,
           display: "flex",
           alignItems: { xs: "flex-start", md: "center" },
@@ -255,7 +177,6 @@ function Login(): ReactNode {
         }}
       >
         <Box sx={{ width: "100%" }}>
-
           {/* Mobile: circular logo avatar */}
           <Box sx={{ display: { xs: "flex", md: "none" }, justifyContent: "center", mb: 3 }}>
             <Box
@@ -286,28 +207,15 @@ function Login(): ReactNode {
           <Grid container spacing={2}>
             {/* Phone */}
             <Grid size={12}>
-              <TextField
+              <CountryPhoneAutocomplete
+                value={loginFrmData?.phone || ""}
+                onChange={(val) => setLoginFrmData((prev) => ({ ...prev, phone: val }))}
                 label="Phone Number"
                 type="tel"
                 placeholder="Ex: +919646560135"
-                fullWidth
-                autoFocus
-                autoComplete="off"
-                helperText="Include your country code"
-                id="email"
-                inputMode="tel"
-                value={loginFrmData?.phone}
-                onChange={(e) => setLoginFrmData((prev) => ({ ...prev, phone: e.target.value }))}
-                color="warning"
-                slotProps={{
-                  input: {
-                    startAdornment: (
-                      <Fab tabIndex={-1} color="warning" variant="extended" size="small" sx={{ mr: 1 }}>
-                        <Phone fontSize="small" />
-                      </Fab>
-                    ),
-                  },
-                }}
+                helperText="Include your country code or select country to enter dial code"
+                id="phone"
+                FallbackIcon={Phone}
               />
             </Grid>
 
@@ -337,65 +245,20 @@ function Login(): ReactNode {
             </Grid>
 
             {/* Captcha section */}
-            {isCaptchaValidated ? (
-              <Grid size={12}>
-                <CaptchaValidated />
-              </Grid>
-            ) : (
-              <>
-                {/* Captcha image + action buttons in one flex row */}
-                <Grid size={12}>
-                  <Box display="flex" alignItems="center" gap={1.5}>
-                    <Box flex={1} display="flex" alignItems="center">
-                      {isCaptchaLoading ? (
-                        <>
-                          <CircularProgress size={16} color="secondary" />
-                          <Typography variant="body2" ml={1}>Loading…</Typography>
-                        </>
-                      ) : (
-                        <img src={captchaBlobUri} width={180} height={56} alt="Captcha" style={{ display: "block" }} />
-                      )}
-                    </Box>
-
-                    <Fab color="info" size="small" onClick={handleRefCaptcha} disabled={isCaptchaLoading}>
-                      {isCaptchaLoading ? <CircularProgress size={16} color="secondary" /> : <Replay fontSize="small" />}
-                    </Fab>
-
-                    <Fab color="info" size="small" onClick={handleCaptchaAudioBtn} disabled={isCaptchaAudioLoading || isCaptchaLoading}>
-                      {isCaptchaAudioLoading ? (
-                        <CircularProgress size={16} color="secondary" />
-                      ) : (
-                        <Headset fontSize="small" />
-                      )}
-                    </Fab>
-                  </Box>
-                </Grid>
-
-                <Grid size={12}>
-                  <TextField
-                    label="Captcha"
-                    type="text"
-                    fullWidth
-                    color="warning"
-                    autoComplete="off"
-                    id="captcha"
-                    slotProps={{
-                      input: {
-                        startAdornment: (
-                          <Fab tabIndex={-1} color="warning" variant="extended" size="small" sx={{ mr: 1 }}>
-                            <Security fontSize="small" sx={{ color: "white" }} />
-                          </Fab>
-                        ),
-                      },
-                    }}
-                    value={loginFrmData?.captcha || ""}
-                    onChange={(e) => setLoginFrmData((prev) => ({ ...prev, captcha: e.target.value }))}
-                    helperText="Exactly 6 alphanumeric characters."
-                    sx={{ fontWeight: 700 }}
-                  />
-                </Grid>
-              </>
-            )}
+            <CaptchaSection
+              captchaBlobUri={captchaBlobUri}
+              captchaInput={captchaInput}
+              onCaptchaInputChange={setCaptchaInput}
+              isCaptchaLoading={isCaptchaLoading}
+              isCaptchaAudioLoading={isCaptchaAudioLoading}
+              isCaptchaValidating={isCaptchaValidating}
+              isCaptchaValidated={isCaptchaValidated}
+              onRefreshCaptcha={handleRefCaptcha}
+              onPlayCaptchaAudio={handleCaptchaAudioBtn}
+              onValidateCaptcha={handleCaptchaValidateBtn}
+              showVerifyButton={false}
+              helperText="Exactly 6 alphanumeric characters."
+            />
 
             {/* Forgot password */}
             <Grid size={12} display="flex" justifyContent="flex-end" alignItems="center" gap={0.5}>
