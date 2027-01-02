@@ -1,0 +1,278 @@
+import {
+  Box,
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  SelectChangeEvent,
+  TextField,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from "@mui/material";
+import { memo, ReactNode, useCallback, useState } from "react";
+import { Close, SvgIconComponent } from "@mui/icons-material";
+import { Grid } from "@mui/system";
+import { toast } from "react-toastify";
+import ReactQuill from "react-quill";
+import "react-quill/dist/quill.snow.css";
+import { ISkillForm } from "../../interfaces/models.interface";
+import { BtnClick, InputChange } from "../../interfaces";
+import { getGlobalToastConfig } from "../../configs/toasts.config";
+import { AppPatterns } from "../../constants";
+import CWPSAlert from "../../components/CWPSAlert";
+import useAppAlert from "../../hooks/useAppAlert";
+import useAppTextfieldValue from "../../hooks/useAppTextfieldValue";
+import FileUpload from "../../components/FileUpload";
+import ModalCloseButton from "../../components/styled/ModalCloseButton";
+import ModalHeading from "../../components/headings/ModalHeading";
+import useAppHelperFn from "../../hooks/useAppHelperFn";
+import useAppEditorConfiguration from "../../hooks/useAppEditorConfiguration";
+
+interface ISkillFormModalProps {
+  open: boolean;
+  handleDialogCloseBtnClick: (e: BtnClick) => void;
+  title: string;
+  HeadingIcon: SvgIconComponent;
+  SubmitIcon: SvgIconComponent;
+  initialDetails?: ISkillForm;
+  validateExperience?: boolean;
+  onSubmit: (formData: ISkillForm, skillFile: File | null) => Promise<void>;
+}
+
+function SkillFormModal({
+  open,
+  handleDialogCloseBtnClick,
+  title,
+  HeadingIcon,
+  SubmitIcon,
+  initialDetails,
+  validateExperience = false,
+  onSubmit,
+}: Readonly<ISkillFormModalProps>): ReactNode {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const [skillFormData, setSkillFormData] = useState<ISkillForm | undefined>(initialDetails);
+  const [skillFile, setSkillFile] = useState<File | null>(null);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isReady, setIsReady] = useState<boolean>(true);
+  const { alert, handleAlertOnClose, setAlert } = useAppAlert();
+  const { formats, modules } = useAppEditorConfiguration();
+  const { editSkillModalTextfields } = useAppTextfieldValue();
+  const { getDescriptionCount } = useAppHelperFn();
+  const formInputValues = editSkillModalTextfields(skillFormData);
+
+  const handleTextFieldOnChange = useCallback((e: InputChange) => {
+    const { name, value } = e.target;
+    setSkillFormData((prev) => ({ ...(prev as ISkillForm), [name]: value }));
+  }, []);
+
+  const handlePriorityChange = (event: SelectChangeEvent<number | string>) => {
+    const nextPriority = Number(event.target.value);
+    setSkillFormData((prev) => (prev ? { ...prev, priority: nextPriority } : prev));
+  };
+
+  const showValidationError = (message: string) => {
+    setAlert((prev) => ({ ...prev, isOpen: true, message }));
+  };
+
+  const handleSubmitBtnClick = useCallback(
+    async (e: BtnClick) => {
+      e.preventDefault();
+      setIsSaving(true);
+
+      try {
+        if (!skillFormData) {
+          showValidationError("Please fill-up the form completely and correctly.");
+          return;
+        }
+
+        const { name, experience, description } = skillFormData;
+
+        if (!AppPatterns.skillName.test(name)) {
+          showValidationError("Invalid skill name");
+          return;
+        }
+
+        if (validateExperience && !AppPatterns.skillExp.test(String(experience))) {
+          showValidationError("Invalid experience, it should be a positive natural number.");
+          return;
+        }
+
+        if (!AppPatterns.skillDesc.test(description)) {
+          showValidationError("Invalid skill description, it should be minimum 10 characters long.");
+          return;
+        }
+
+        await onSubmit(skillFormData, skillFile);
+        handleDialogCloseBtnClick(e);
+      } catch (error: any) {
+        const message = error?.message || "Something went wrong while processing your request, please try again!!!";
+        toast.error(message, getGlobalToastConfig());
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [skillFormData, skillFile, validateExperience, onSubmit, handleDialogCloseBtnClick],
+  );
+
+  const remainingChars = 1000 - getDescriptionCount(skillFormData?.description || "");
+
+  return (
+    <Dialog maxWidth="lg" fullWidth open={open}>
+      <Box component="div" className="flex justify-end p-1">
+        <ModalCloseButton onClick={handleDialogCloseBtnClick}>
+          <Close fontSize="medium" />
+        </ModalCloseButton>
+      </Box>
+
+      <DialogTitle>
+        <ModalHeading Icon={HeadingIcon} text={title} />
+      </DialogTitle>
+
+      <DialogContent sx={{ borderTop: `1px solid ${theme.palette.secondary.A100}` }}>
+        <Box component="div" className="my-2">
+          <CWPSAlert alert={alert} handleAlertOnClose={handleAlertOnClose} maxWidth="md" />
+
+          <Grid container rowSpacing={2} columnSpacing={2}>
+            <Grid size={12}>
+              <FileUpload
+                onFileChange={setSkillFile}
+                accept="image/*"
+                maxSizeMB={5}
+                disabled={isSaving}
+                label="Upload skill icon (drag & drop or click to browse)"
+                onReadyChange={(ready) => setIsReady(ready)}
+              />
+            </Grid>
+
+            {formInputValues.map((item) => (
+              <Grid key={item.name} size={item.size} {...(item.sx ? { sx: item.sx } : {})}>
+                <TextField
+                  label={item.label}
+                  name={item.name}
+                  value={item.value}
+                  required={item.required}
+                  onChange={handleTextFieldOnChange}
+                  fullWidth={item.fullWidth}
+                  autoFocus={item.autoFocus}
+                  helperText={item.helperText}
+                />
+              </Grid>
+            ))}
+
+            <Grid size={12}>
+              <FormControl fullWidth>
+                <InputLabel id="priority-select">Priority</InputLabel>
+                <Select
+                  labelId="priority-select"
+                  id="priority-select"
+                  value={skillFormData?.priority}
+                  label="Priority"
+                  onChange={handlePriorityChange}
+                >
+                  <MenuItem value={0}>Lowest</MenuItem>
+                  <MenuItem value={1}>Low</MenuItem>
+                  <MenuItem value={2}>Moderate</MenuItem>
+                  <MenuItem value={3}>High</MenuItem>
+                  <MenuItem value={4}>Highest</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+
+            <Grid size={12}>
+              <Box sx={{ position: "relative", mt: 1 }}>
+                <Typography
+                  component="label"
+                  variant="caption"
+                  sx={{
+                    position: "absolute",
+                    top: -9,
+                    left: 10,
+                    px: 0.5,
+                    bgcolor: "background.paper",
+                    color: "text.secondary",
+                    zIndex: 1,
+                    lineHeight: 1,
+                    pointerEvents: "none",
+                  }}
+                >
+                  Description
+                </Typography>
+
+                <Box
+                  sx={{
+                    border: "1px solid",
+                    borderColor: "rgba(0,0,0,0.23)",
+                    borderRadius: 1,
+                    transition: "border-color 0.2s, border-width 0.1s",
+                    "&:hover": { borderColor: "text.primary" },
+                    "&:focus-within": { borderColor: "primary.main", borderWidth: "2px" },
+                    "& .ql-toolbar": {
+                      border: "none",
+                      borderBottom: "1px solid rgba(0,0,0,0.15)",
+                      borderRadius: "4px 4px 0 0",
+                      fontFamily: "inherit",
+                    },
+                    "& .ql-container": {
+                      border: "none",
+                      borderRadius: "0 0 4px 4px",
+                      fontFamily: "inherit",
+                      fontSize: "0.875rem",
+                    },
+                    "& .ql-editor": {
+                      minHeight: "100px",
+                      px: 1.75,
+                      py: 1.25,
+                    },
+                    "& .ql-editor.ql-blank::before": {
+                      fontStyle: "normal",
+                      color: "rgba(0,0,0,0.42)",
+                    },
+                  }}
+                >
+                  <ReactQuill
+                    value={skillFormData?.description}
+                    onChange={(value) => setSkillFormData((prev) => ({ ...(prev as ISkillForm), description: value }))}
+                    placeholder="Ex:- description"
+                    formats={formats}
+                    modules={modules}
+                  />
+                </Box>
+              </Box>
+            </Grid>
+
+            <Grid size={isMobile ? 6 : 2} offset={isMobile ? 6 : 10} display="flex" justifyContent="flex-end">
+              <Typography variant="caption" fontWeight={700} color="warning">
+                {remainingChars} characters left
+              </Typography>
+            </Grid>
+          </Grid>
+        </Box>
+      </DialogContent>
+
+      <DialogActions>
+        <Box component="div" className="flex justify-end items-center">
+          <Button
+            variant="contained"
+            disabled={isSaving || !isReady || remainingChars < 0}
+            color="success"
+            startIcon={isSaving ? <CircularProgress size={16} color="secondary" /> : <SubmitIcon fontSize="small" />}
+            sx={{ color: "white", fontWeight: 700 }}
+            onClick={handleSubmitBtnClick}
+          >
+            Submit
+          </Button>
+        </Box>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export default memo(SkillFormModal);
